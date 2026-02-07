@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        :root {
+            --bg-color: #1a1a1a;
+            --accent-color: #38bdf8;
+            --text-color: #ffffff;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            transition: background 0.3s;
+        }
+
+        .widget-container {
+            display: flex;
+            flex-direction: row; /* Padrão: Pomodoro Esquerda, Relógio Direita */
+            align-items: center;
+            gap: 40px;
+            padding: 30px;
+            border-radius: 20px;
+            position: relative;
+        }
+
+        .widget-container.reversed { flex-direction: row-reverse; }
+
+        /* --- Estilo do Relógio --- */
+        .clock-section { text-align: center; min-width: 150px; }
+        #clock-digital { font-size: 2.5em; font-weight: 700; }
+        #clock-date { font-size: 0.9em; opacity: 0.6; text-transform: uppercase; }
+
+        /* --- Estilo do Pomodoro --- */
+        .pomo-section { position: relative; width: 220px; height: 220px; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        
+        svg { position: absolute; top: 0; left: 0; transform: rotate(-90deg); width: 220px; height: 220px; }
+        circle { fill: none; stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+        .bg-circle { stroke: rgba(255,255,255,0.1); }
+        .progress-circle { stroke: var(--accent-color); stroke-dasharray: 628; stroke-dashoffset: 0; }
+
+        #timer-display { font-size: 3em; font-weight: 800; z-index: 1; margin-top: -10px; }
+        .session-info { z-index: 1; font-size: 0.8em; opacity: 0.8; }
+        #session-count { color: var(--accent-color); font-weight: bold; }
+
+        /* --- Painel de Configurações --- */
+        .settings-icon { position: absolute; top: 10px; right: 10px; cursor: pointer; opacity: 0.3; transition: 0.3s; z-index: 10; font-size: 20px;}
+        .settings-icon:hover { opacity: 1; }
+
+        #settings-panel {
+            position: fixed; top: 0; right: -300px; width: 260px; height: 100%;
+            background: #2a2a2a; box-shadow: -5px 0 15px rgba(0,0,0,0.5);
+            padding: 20px; transition: 0.4s; z-index: 100; font-size: 0.85em;
+            overflow-y: auto;
+        }
+        #settings-panel.open { right: 0; }
+        .setting-item { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; opacity: 0.8; }
+        input[type="color"], input[type="number"], select { width: 100%; background: #444; border: none; color: white; padding: 5px; border-radius: 4px; }
+        .close-settings { cursor: pointer; float: right; font-weight: bold; color: var(--accent-color); }
+
+        .btn-control {
+            background: var(--accent-color); border: none; padding: 8px 15px;
+            border-radius: 8px; cursor: pointer; font-weight: bold; margin-top: 10px; z-index: 1;
+        }
+    </style>
+</head>
+<body>
+
+<div class="settings-icon" onclick="toggleSettings()">⚙️</div>
+
+<div id="settings-panel">
+    <span class="close-settings" onclick="toggleSettings()">FECHAR ✕</span>
+    <h3>Configurações</h3>
+    
+    <div class="setting-item">
+        <label>Posição do Relógio</label>
+        <select id="pos-select" onchange="updateSettings()">
+            <option value="right">Direita</option>
+            <option value="left">Esquerda</option>
+        </select>
+    </div>
+
+    <div class="setting-item">
+        <label>Cor de Fundo</label>
+        <input type="color" id="bg-input" onchange="updateSettings()">
+    </div>
+
+    <div class="setting-item">
+        <label>Cor de Destaque</label>
+        <input type="color" id="accent-input" onchange="updateSettings()">
+    </div>
+
+    <hr style="opacity:0.1">
+
+    <div class="setting-item">
+        <label>Minutos Foco</label>
+        <input type="number" id="time-pomo" value="25" onchange="updateSettings()">
+    </div>
+
+    <div class="setting-item">
+        <label>Volume do Alerta</label>
+        <input type="range" id="vol-input" min="0" max="1" step="0.1" value="0.5" onchange="updateSettings()">
+    </div>
+
+    <button onclick="clearStats()" style="width:100%; padding:8px; background: #ff5f5f; border:none; color:white; border-radius:5px; cursor:pointer;">Zerar Sessões</button>
+</div>
+
+<div class="widget-container" id="main-widget">
+    <div class="pomo-section">
+        <svg>
+            <circle class="bg-circle" cx="110" cy="110" r="100"></circle>
+            <circle id="progress-bar" class="progress-circle" cx="110" cy="110" r="100"></circle>
+        </svg>
+        <div id="timer-display">25:00</div>
+        <div class="session-info">Sessões: <span id="session-count">0</span></div>
+        <button class="btn-control" id="start-btn" onclick="toggleTimer()">INICIAR</button>
+    </div>
+
+    <div class="clock-section">
+        <div id="clock-digital">00:00:00</div>
+        <div id="clock-date">Segunda, 01 Jan</div>
+    </div>
+</div>
+
+<script>
+    // Estado Inicial e Persistência
+    let config = JSON.parse(localStorage.getItem('pomo_config')) || {
+        bgColor: '#1a1a1a',
+        accentColor: '#38bdf8',
+        clockPos: 'right',
+        pomoTime: 25,
+        sessions: 0,
+        volume: 0.5
+    };
+
+    let timeLeft = config.pomoTime * 60;
+    let timerId = null;
+    let totalTime = config.pomoTime * 60;
+
+    function applyConfig() {
+        document.documentElement.style.setProperty('--bg-color', config.bgColor);
+        document.documentElement.style.setProperty('--accent-color', config.accentColor);
+        document.getElementById('main-widget').className = `widget-container ${config.clockPos === 'left' ? 'reversed' : ''}`;
+        document.getElementById('session-count').innerText = config.sessions;
+        
+        // Sincronizar inputs do painel
+        document.getElementById('bg-input').value = config.bgColor;
+        document.getElementById('accent-input').value = config.accentColor;
+        document.getElementById('pos-select').value = config.clockPos;
+        document.getElementById('time-pomo').value = config.pomoTime;
+        document.getElementById('vol-input').value = config.volume;
+
+        if (!timerId) {
+            timeLeft = config.pomoTime * 60;
+            totalTime = timeLeft;
+            updateTimerDisplay();
+        }
+    }
+
+    function updateSettings() {
+        config.bgColor = document.getElementById('bg-input').value;
+        config.accentColor = document.getElementById('accent-input').value;
+        config.clockPos = document.getElementById('pos-select').value;
+        config.pomoTime = parseInt(document.getElementById('time-pomo').value);
+        config.volume = parseFloat(document.getElementById('vol-input').value);
+        
+        localStorage.setItem('pomo_config', JSON.stringify(config));
+        applyConfig();
+    }
+
+    function updateClock() {
+        const now = new Date();
+        document.getElementById('clock-digital').innerText = now.toLocaleTimeString('pt-BR');
+        const options = { weekday: 'short', day: 'numeric', month: 'short' };
+        document.getElementById('clock-date').innerText = now.toLocaleDateString('pt-BR', options);
+    }
+    setInterval(updateClock, 1000);
+
+    function updateTimerDisplay() {
+        const mins = Math.floor(timeLeft / 60);
+        const secs = timeLeft % 60;
+        document.getElementById('timer-display').innerText = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        
+        // Atualizar Círculo
+        const offset = 628 - (timeLeft / totalTime) * 628;
+        document.getElementById('progress-bar').style.strokeDashoffset = offset;
+    }
+
+    function toggleTimer() {
+        if (timerId) {
+            clearInterval(timerId);
+            timerId = null;
+            document.getElementById('start-btn').innerText = "VOLTAR";
+        } else {
+            document.getElementById('start-btn').innerText = "PAUSAR";
+            timerId = setInterval(() => {
+                timeLeft--;
+                updateTimerDisplay();
+                if (timeLeft <= 0) {
+                    clearInterval(timerId);
+                    timerId = null;
+                    config.sessions++;
+                    localStorage.setItem('pomo_config', JSON.stringify(config));
+                    playBeep();
+                    alert("Fim da Sessão!");
+                    resetTimer();
+                }
+            }, 1000);
+        }
+    }
+
+    function resetTimer() {
+        timeLeft = config.pomoTime * 60;
+        totalTime = timeLeft;
+        updateTimerDisplay();
+        document.getElementById('start-btn').innerText = "INICIAR";
+    }
+
+    function playBeep() {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        gain.gain.value = config.volume;
+        osc.start();
+        osc.stop(ctx.currentTime + 0.5);
+    }
+
+    function toggleSettings() {
+        document.getElementById('settings-panel').classList.toggle('open');
+    }
+
+    function clearStats() {
+        if(confirm("Zerar sessões?")) {
+            config.sessions = 0;
+            localStorage.setItem('pomo_config', JSON.stringify(config));
+            applyConfig();
+        }
+    }
+
+    applyConfig();
+    updateClock();
+    updateTimerDisplay();
+</script>
+</body>
+</html>
